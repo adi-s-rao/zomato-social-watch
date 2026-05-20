@@ -1,0 +1,161 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  /* Zomato Brand Colors */
+  --zomato-red: #E23744;
+  --zomato-red-deep: #B81F2C;
+  --zomato-red-tint: #FFE5E7;
+  --zomato-green: #1BA672;
+  --zomato-black: #1C1C1C;
+  --grey-900: #2D2D2D;
+  --grey-500: #9C9C9C;
+  --grey-300: #CFCFCF;
+  --grey-100: #F4F4F4;
+
+  /* Semantic tokens */
+  --background: #F4F4F4;
+  --foreground: #1C1C1C;
+  --card: #FFFFFF;
+  --card-foreground: #1C1C1C;
+  --popover: #FFFFFF;
+  --popover-foreground: #1C1C1C;
+  --primary: #E23744;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F4F4F4;
+  --secondary-foreground: #1C1C1C;
+  --muted: #F4F4F4;
+  --muted-foreground: #9C9C9C;
+  --accent: #FFE5E7;
+  --accent-foreground: #E23744;
+  --destructive: #E23744;
+  --destructive-foreground: #FFFFFF;
+  --border: #CFCFCF;
+  --input: #CFCFCF;
+  --ring: #E23744;
+
+  /* Chart colors */
+  --chart-1: #E23744;
+  --chart-2: #F97316;
+  --chart-3: #FCD34D;
+  --chart-4: #1BA672;
+  --chart-5: #3B82F6;
+
+  --radius: 0.5rem;
+
+  /* Sidebar */
+  --sidebar: rgba(255, 255, 255, 0.55);
+  --sidebar-foreground: #1C1C1C;
+  --sidebar-primary: #E23744;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #FFE5E7;
+  --sidebar-accent-foreground: #E23744;
+  --sidebar-border: rgba(255, 255, 255, 0.4);
+  --sidebar-ring: #E23744;
+}
+
+.dark {
+  --background: #1C1C1C;
+  --foreground: #F4F4F4;
+  --card: #2D2D2D;
+  --card-foreground: #F4F4F4;
+  --popover: #2D2D2D;
+  --popover-foreground: #F4F4F4;
+  --primary: #E23744;
+  --primary-foreground: #FFFFFF;
+  --secondary: #2D2D2D;
+  --secondary-foreground: #F4F4F4;
+  --muted: #2D2D2D;
+  --muted-foreground: #9C9C9C;
+  --accent: rgba(226, 55, 68, 0.2);
+  --accent-foreground: #E23744;
+  --destructive: #E23744;
+  --destructive-foreground: #FFFFFF;
+  --border: #2D2D2D;
+  --input: #2D2D2D;
+  --ring: #E23744;
+
+  --sidebar: rgba(28, 28, 28, 0.55);
+  --sidebar-foreground: #F4F4F4;
+  --sidebar-primary: #E23744;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: rgba(226, 55, 68, 0.2);
+  --sidebar-accent-foreground: #E23744;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+}
+
+@theme inline {
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Geist Mono', monospace;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+/* Liquid Glass Effect */
+.glass {
+  backdrop-filter: blur(18px) saturate(180%);
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.dark .glass {
+  background: rgba(28, 28, 28, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    backdrop-filter: none;
+    background: #FFFFFF;
+    border: 1px solid #CFCFCF;
+  }
+  .dark .glass {
+    background: #2D2D2D;
+    border: 1px solid #2D2D2D;
+  }
+}

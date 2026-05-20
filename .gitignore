@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+env/
+.env
+*.egg-info/
+
+# Database (keep schema, not data)
+**/*.db
+**/*.db-shm
+**/*.db-wal
+data/
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/.pnpm-store/
+frontend/out/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.suo
+*.user
+
+# Logs
+*.log
