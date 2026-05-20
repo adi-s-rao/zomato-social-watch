@@ -13,6 +13,9 @@ import {
   Pause,
   Zap,
   Brain,
+  FileText,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react"
 import { toast } from "sonner"
 import { DashboardLayout } from "@/components/dashboard/dashboard-layout"
@@ -30,6 +33,8 @@ import {
   useSchedulerStatus,
   usePauseScheduler,
   useResumeScheduler,
+  usePrompt,
+  useUpdatePrompt,
 } from "@/lib/hooks"
 
 // ── Scrape + Classify Control Panel ────────────────────────────────────────
@@ -150,6 +155,91 @@ function ScrapeControlPanel() {
           {isPaused ? "Resume Auto-scraper" : "Pause Auto-scraper"}
         </Button>
       </div>
+    </div>
+  )
+}
+
+// ── Gemini Prompt Editor ────────────────────────────────────────────────────
+
+function PromptEditorSection() {
+  const { data, isLoading } = usePrompt()
+  const updatePrompt = useUpdatePrompt()
+  const [expanded, setExpanded] = useState(false)
+  const [draft, setDraft] = useState<string | null>(null)
+
+  const currentPrompt = data?.prompt ?? ""
+  const displayText = draft ?? currentPrompt
+
+  const isDirty = draft !== null && draft !== currentPrompt
+
+  const handleSave = async () => {
+    if (!draft) return
+    try {
+      await updatePrompt.mutateAsync(draft)
+      setDraft(null)
+      toast.success("Prompt saved", { description: "Gemini will use the updated prompt on next classification." })
+    } catch {
+      toast.error("Failed to save prompt", { description: "Make sure the backend is running." })
+    }
+  }
+
+  const handleReset = () => setDraft(null)
+
+  return (
+    <div className="bg-white rounded-2xl p-6 shadow-sm">
+      <button
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full flex items-center justify-between text-left"
+      >
+        <div className="flex items-center gap-2">
+          <FileText className="h-5 w-5 text-[#9C9C9C]" />
+          <div>
+            <h2 className="text-lg font-bold text-[#1C1C1C]">Gemini Classifier Prompt</h2>
+            <p className="text-sm text-[#9C9C9C]">View and edit the system prompt sent to Gemini for every post</p>
+          </div>
+        </div>
+        {expanded ? <ChevronUp className="h-5 w-5 text-[#9C9C9C] flex-shrink-0" /> : <ChevronDown className="h-5 w-5 text-[#9C9C9C] flex-shrink-0" />}
+      </button>
+
+      {expanded && (
+        <div className="mt-4 space-y-3">
+          {isLoading ? (
+            <div className="h-48 bg-[#F4F4F4] rounded-xl animate-pulse" />
+          ) : (
+            <textarea
+              value={displayText}
+              onChange={(e) => setDraft(e.target.value)}
+              rows={20}
+              className="w-full font-mono text-xs text-[#1C1C1C] bg-[#F4F4F4] rounded-xl p-4 resize-y outline-none focus:ring-2 focus:ring-[#E23744]/30 border border-transparent focus:border-[#E23744]/20"
+              spellCheck={false}
+            />
+          )}
+
+          {!isLoading && (
+            <div className="flex items-center justify-between">
+              <span className="text-xs text-[#9C9C9C]">
+                {displayText.length} characters · Changes apply to the next classification run
+              </span>
+              <div className="flex gap-2">
+                {isDirty && (
+                  <Button variant="ghost" size="sm" className="rounded-xl text-[#9C9C9C]" onClick={handleReset}>
+                    Discard
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  className="rounded-xl bg-[#1BA672] hover:bg-[#1BA672]/90"
+                  onClick={handleSave}
+                  disabled={!isDirty || updatePrompt.isPending}
+                >
+                  {updatePrompt.isPending ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
+                  Save Prompt
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -397,6 +487,7 @@ export default function SettingsPage() {
       <div className="space-y-6 max-w-3xl">
         <h1 className="text-xl font-bold text-[#1C1C1C]">Settings</h1>
         <ScrapeControlPanel />
+        <PromptEditorSection />
         <APIKeysSection />
         <ScrapersSection />
         <ThresholdsSection />

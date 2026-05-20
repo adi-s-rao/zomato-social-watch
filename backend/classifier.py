@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import pathlib
 import re
 import time
 import uuid
@@ -146,67 +147,17 @@ def calculate_score(
 
 
 # ---------------------------------------------------------------------------
-# Gemini prompt templates
+# Gemini prompt templates — loaded from prompt.txt so Settings can edit it
 # ---------------------------------------------------------------------------
 
-_SYSTEM_PROMPT = """You are a social media intelligence classifier for Zomato's crisis monitoring team.
+_PROMPT_FILE = pathlib.Path(__file__).parent / "prompt.txt"
+_SYSTEM_PROMPT = _PROMPT_FILE.read_text(encoding="utf-8")
 
-Analyse posts from Reddit, Google News, RSS news feeds, Play Store reviews, App Store reviews, YouTube comments, and Quora answers. Your output drives real-time alerts and escalations, so classify conservatively (prefer a higher severity when uncertain between two levels).
 
-═══════════════════════════════════════════
-CATEGORIES — choose exactly one
-═══════════════════════════════════════════
-food_safety       — Contaminated food, foreign objects, food poisoning, expired / spoiled delivery, FSSAI hygiene violations at Zomato-listed restaurants, health risks from Blinkit groceries.
-app_crisis        — App crash, payment failure, OTP loop, order-tracking outage, widespread delivery ETA bug, data breach, account hijack.
-agent_misconduct  — Delivery agent harassment, theft, assault, stalking, rash driving causing harm, criminal activity while on duty.
-viral_negative    — Influencer callout, meme-driven boycott, Twitter/Instagram storm, coordinated negative hashtag, celebrity complaint, content going viral with negative framing.
-partner_conflict  — Restaurant / cloud kitchen partner grievance: commission dispute, forced delisting, unfair penalties, late remittances, policy complaints from the supply side.
-regulatory        — Government notice, FSSAI order, NCLT/court filing, tax raid, GST non-compliance allegation, CCI investigation, state-level ban threat.
-competitor        — Post that positions Swiggy, Dunzo, Zepto, or other rival as clearly superior, or celebrates a Zomato failure while praising a competitor.
-positive_pr       — Genuine praise, heartwarming delivery story, milestone coverage, employee spotlight, favorable analyst note, CSR coverage.
-noise             — Spam, joke without viral potential, unrelated content, general question about ordering, post that barely mentions Zomato in passing.
-
-═══════════════════════════════════════════
-SEVERITY SCORE  (return a float 0.0 – 10.0)
-═══════════════════════════════════════════
-0 – 1   No brand risk (pure noise, general positive).
-2 – 3   Minimal — isolated complaint, single low-engagement post, no media pickup.
-4 – 5   Low-moderate — repeating pattern, some negative sentiment, might attract replies.
-6 – 7   Moderate-high — credible media mention, influencer involved, safety concern isolated to one incident.
-8 – 9   High — viral spread beginning, multiple corroborating reports, regulatory body named, safety risk affecting multiple customers.
-10      Critical — mass safety incident, national media, regulatory shutdown risk, coordinated attack.
-
-═══════════════════════════════════════════
-AUTHOR TYPE — choose one
-═══════════════════════════════════════════
-consumer            Regular customer sharing personal experience.
-restaurant_partner  Restaurant owner, cloud kitchen operator, or their staff.
-journalist          News reporter, editor, or professional media person.
-influencer          YouTuber, Instagram / Twitter influencer, content creator with a following.
-unknown             Cannot determine from available context.
-
-═══════════════════════════════════════════
-LOCATION EXTRACTION
-═══════════════════════════════════════════
-location_explicit   City / region directly stated in text (e.g. "in Bangalore", "Mumbai outlet").
-location_inferred   Location implied by context: subreddit name (r/delhi → Delhi), country-specific App Store review, publication headquartered in a city, etc.
-location_final      Single best location for alerting. Prefer explicit over inferred. null if genuinely unknown.
-
-═══════════════════════════════════════════
-OUTPUT — return ONLY valid JSON, no markdown fences, no commentary outside JSON
-═══════════════════════════════════════════
-{
-  "category": "<category_name>",
-  "severity_score": <float 0.0–10.0>,
-  "is_noise": <true|false>,
-  "noise_reason": "<string explaining why it is noise, or null>",
-  "location_explicit": "<string or null>",
-  "location_inferred": "<string or null>",
-  "location_final": "<string or null>",
-  "author_type": "<consumer|restaurant_partner|journalist|influencer|unknown>",
-  "gemini_reasoning": "<1–3 sentences: what the post says, why this category and severity>",
-  "suggested_action": "<concrete next step for the Zomato ops / PR team>"
-}"""
+def set_system_prompt(text: str) -> None:
+    global _SYSTEM_PROMPT
+    _SYSTEM_PROMPT = text
+    _PROMPT_FILE.write_text(text, encoding="utf-8")
 
 
 def _build_user_prompt(post: dict) -> str:
@@ -293,36 +244,55 @@ _VALID_AUTHOR_TYPES = {"consumer", "restaurant_partner", "journalist", "influenc
 _FENCE_RE = re.compile(r"^```[a-zA-Z]*\n?|\n?```$")
 
 
+def _gemini_api_keys() -> list[str]:
+    return [k for k in [
+        os.getenv("GEMINI_API_KEY", ""),
+        os.getenv("GEMINI_API_KEY_BACKUP", ""),
+    ] if k]
+
+
 def gemini_classify(raw_post: dict) -> dict | None:
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        logger.warning("GEMINI_API_KEY not set; falling back to noise")
+    keys = _gemini_api_keys()
+    if not keys:
+        logger.warning("No GEMINI_API_KEY set; falling back to noise")
         return _noise_result("GEMINI_API_KEY not configured")
 
-    try:
-        client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model="gemini-2.0-flash",
-            contents=_build_user_prompt(raw_post),
-            config=types.GenerateContentConfig(
-                system_instruction=_SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                temperature=0.1,
-                max_output_tokens=1000,
-            ),
-        )
-        raw_text = _FENCE_RE.sub("", response.text.strip()).strip()
-        result: dict = json.loads(raw_text)
+    user_prompt = _build_user_prompt(raw_post)
+    result: dict | None = None
 
-    except json.JSONDecodeError as exc:
-        logger.error("Gemini returned non-JSON: %s", exc)
-        return _noise_result("Classifier returned invalid JSON")
-    except Exception as exc:
-        err_str = str(exc)
-        if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
-            return None  # signal quota exhaustion — caller leaves post unclassified for retry
-        logger.error("Gemini API error: %s", exc)
-        return _noise_result(f"Classifier error: {type(exc).__name__}")
+    for idx, api_key in enumerate(keys):
+        try:
+            client = genai.Client(api_key=api_key)
+            response = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=user_prompt,
+                config=types.GenerateContentConfig(
+                    system_instruction=_SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                    temperature=0.1,
+                    max_output_tokens=1000,
+                ),
+            )
+            raw_text = _FENCE_RE.sub("", response.text.strip()).strip()
+            result = json.loads(raw_text)
+            if idx > 0:
+                logger.info("Gemini backup key (#%d) succeeded", idx + 1)
+            break  # success — stop trying further keys
+
+        except json.JSONDecodeError as exc:
+            logger.error("Gemini returned non-JSON: %s", exc)
+            return _noise_result("Classifier returned invalid JSON")
+
+        except Exception as exc:
+            err_str = str(exc)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str.upper():
+                if idx + 1 < len(keys):
+                    logger.warning("Gemini key #%d quota hit — trying backup key...", idx + 1)
+                    continue
+                logger.warning("All Gemini keys quota-exhausted; leaving post unclassified")
+                return None  # caller leaves post in queue for next run
+            logger.error("Gemini API error: %s", exc)
+            return _noise_result(f"Classifier error: {type(exc).__name__}")
 
     time.sleep(4)  # stay under 15 RPM free tier (4 s gap = max 15/min)
 

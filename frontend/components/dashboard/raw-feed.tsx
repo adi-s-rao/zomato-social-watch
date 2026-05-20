@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowUp, MapPin, User, Download } from "lucide-react"
+import { ArrowUp, MapPin, User, Download, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
@@ -10,9 +10,10 @@ import { type Post } from "./post-card"
 interface RawPostCardProps {
   post: Post
   onEscalate?: () => void
+  isEscalating?: boolean
 }
 
-export function RawPostCard({ post, onEscalate }: RawPostCardProps) {
+export function RawPostCard({ post, onEscalate, isEscalating }: RawPostCardProps) {
   const isNoise = post.severity === "noise" || post.category === "noise"
 
   return (
@@ -107,10 +108,13 @@ export function RawPostCard({ post, onEscalate }: RawPostCardProps) {
             variant="ghost"
             size="sm"
             onClick={onEscalate}
+            disabled={isEscalating}
             className="mt-3 text-xs text-[#E23744] hover:text-[#E23744] hover:bg-[#FFE5E7] rounded-lg"
           >
-            <ArrowUp className="h-3.5 w-3.5 mr-1.5" />
-            Override: Escalate manually
+            {isEscalating
+              ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+              : <ArrowUp className="h-3.5 w-3.5 mr-1.5" />}
+            {isEscalating ? "Escalating…" : "Override: Escalate manually"}
           </Button>
         )}
       </div>
@@ -165,54 +169,67 @@ export function RawFeedHeader({
   )
 }
 
+const RAW_SOURCES = [
+  { value: "",            label: "All Sources" },
+  { value: "reddit",      label: "Reddit" },
+  { value: "google_news", label: "Google News" },
+  { value: "rss",         label: "RSS News" },
+  { value: "playstore",   label: "Play Store" },
+  { value: "appstore",    label: "App Store" },
+  { value: "youtube",     label: "YouTube" },
+  { value: "quora",       label: "Quora" },
+]
+
+const DATE_RANGES = [
+  { value: "all", label: "All time" },
+  { value: "24h", label: "Last 24 h" },
+  { value: "7d",  label: "Last 7 days" },
+]
+
 interface RawFeedFiltersProps {
   searchQuery: string
   onSearchChange: (value: string) => void
+  source: string
+  onSourceChange: (value: string) => void
+  dateRange: string
+  onDateRangeChange: (value: string) => void
 }
 
 export function RawFeedFilters({
   searchQuery,
   onSearchChange,
+  source,
+  onSourceChange,
+  dateRange,
+  onDateRangeChange,
 }: RawFeedFiltersProps) {
   return (
-    <div className="flex items-center gap-3">
-      <button className="px-4 py-2 rounded-full text-sm font-medium glass text-[#9C9C9C] hover:bg-white/80 whitespace-nowrap flex items-center gap-1">
-        Source
-        <svg
-          className="h-4 w-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
-      </button>
-      <button className="px-4 py-2 rounded-full text-sm font-medium glass text-[#9C9C9C] hover:bg-white/80 whitespace-nowrap flex items-center gap-1">
-        Date
-        <svg
-          className="h-4 w-4"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={2}
-            d="M19 9l-7 7-7-7"
-          />
-        </svg>
-      </button>
+    <div className="flex flex-wrap items-center gap-3">
+      <select
+        value={source}
+        onChange={(e) => onSourceChange(e.target.value)}
+        className="px-4 py-2 rounded-full text-sm font-medium bg-white/80 text-[#1C1C1C] border border-white/40 hover:bg-white cursor-pointer outline-none shadow-sm"
+      >
+        {RAW_SOURCES.map((s) => (
+          <option key={s.value} value={s.value}>{s.label}</option>
+        ))}
+      </select>
+
+      <select
+        value={dateRange}
+        onChange={(e) => onDateRangeChange(e.target.value)}
+        className="px-4 py-2 rounded-full text-sm font-medium bg-white/80 text-[#1C1C1C] border border-white/40 hover:bg-white cursor-pointer outline-none shadow-sm"
+      >
+        {DATE_RANGES.map((d) => (
+          <option key={d.value} value={d.value}>{d.label}</option>
+        ))}
+      </select>
+
       <Input
         placeholder="Search raw content..."
         value={searchQuery}
         onChange={(e) => onSearchChange(e.target.value)}
-        className="flex-1 max-w-md bg-white/50 border-white/40 rounded-xl"
+        className="flex-1 min-w-[200px] max-w-md bg-white/50 border-white/40 rounded-xl"
       />
     </div>
   )

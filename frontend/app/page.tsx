@@ -87,7 +87,6 @@ export default function DashboardPage() {
             <PostCard
               key={post.id}
               post={post}
-              onViewPost={() => window.open(post.url || "#", "_blank")}
               onAskChatbot={() => {}}
               onMarkResolved={() => {}}
             />

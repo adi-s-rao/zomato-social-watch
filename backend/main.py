@@ -5,7 +5,9 @@ Zomato Social Watch — FastAPI application with APScheduler.
 import json
 import logging
 import os
+import pathlib
 import re
+import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from threading import Lock
@@ -27,6 +29,7 @@ from actions import (
     send_chatbot_slack,
     send_slack_alert,
 )
+import classifier as classifier_module
 from classifier import classify_post
 from database import SessionLocal, get_db, init_db
 from models import ClassifiedPost, PatternAlert, RawPost
@@ -557,6 +560,60 @@ def get_raw_posts(
 
 
 # ---------------------------------------------------------------------------
+# POST /posts/raw/{post_id}/escalate  — manual escalation without Gemini
+# ---------------------------------------------------------------------------
+
+@app.post("/posts/raw/{post_id}/escalate")
+def escalate_raw_post(post_id: str, db: Session = Depends(get_db)):
+    raw_post = db.query(RawPost).filter(RawPost.id == post_id).first()
+    if not raw_post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    if raw_post.is_classified:
+        raise HTTPException(status_code=409, detail="Post is already classified")
+
+    cp = ClassifiedPost(
+        id=str(uuid.uuid4()),
+        raw_post_id=raw_post.id,
+        category="viral_negative",
+        escalation_score=8.5,
+        severity_score=8.0,
+        reach_score=7.0,
+        recency_score=8.5,
+        category_weight=7.0,
+        is_noise=False,
+        noise_reason=None,
+        location_explicit=None,
+        location_inferred=None,
+        location_final=None,
+        author_type="unknown",
+        gemini_reasoning="Manually escalated by operator — AI classification bypassed.",
+        suggested_action="Operator-flagged post. Review urgently and determine appropriate response.",
+        pattern_flag=False,
+        slack_alerted=False,
+        sheets_logged=False,
+        classified_at=datetime.now(timezone.utc),
+        actions_fired=[],
+    )
+    raw_post.is_classified = True
+    db.add(cp)
+    db.commit()
+    db.refresh(cp)
+
+    fired: list[str] = []
+    if send_slack_alert(cp):
+        cp.slack_alerted = True
+        fired.append("slack_alert")
+    if log_to_sheets(cp, raw_post):
+        cp.sheets_logged = True
+        fired.append("sheets_log")
+    if fired:
+        cp.actions_fired = fired
+        db.commit()
+
+    return {"status": "escalated", "classified_post_id": cp.id, "actions_fired": fired}
+
+
+# ---------------------------------------------------------------------------
 # GET /stats
 # ---------------------------------------------------------------------------
 
@@ -775,14 +832,15 @@ INTENT DETECTION — decide which of these three intents applies, then respond w
    "notify", "alert", "message the"):
    {{"intent": "slack", "message": "<the message to send>", "target": "<channel name>"}}
 
-3. User asks a general/conceptual question (no DB query needed):
-   {{"intent": "text", "response": "<answer text>"}}
+3. User asks a general/conceptual question, greeting, or anything that does not need a DB query:
+   {{"intent": "text", "response": "<your answer>"}}
 
 RULES:
 - SQL must be SELECT only. No INSERT/UPDATE/DELETE/DROP.
 - Use SQLite syntax. Dates are stored as ISO strings — use datetime() and strftime().
 - Never invent data; only query what the schema describes.
 - For "send to slack" intent, extract the exact message the user wants sent.
+- Greetings ("hi", "hello", "thanks") → always use intent="text" with a friendly one-liner.
 - Return ONLY the JSON object — no markdown, no explanation outside the JSON.
 """
 
@@ -790,33 +848,80 @@ _SUMMARISE_SYSTEM = """You are a concise analyst summarising database query resu
 Given the user's original question, the SQL query that was run, and the results, write a clear 2–4 sentence answer.
 Do not mention SQL syntax. Focus on business insights. Be direct."""
 
-_FENCE_RE = re.compile(r"^```[a-zA-Z]*\n?|\n?```$")
+_FENCE_RE    = re.compile(r"^```[a-zA-Z]*\n?|\n?```$", re.MULTILINE)
+_JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
 _SAFE_SQL_RE = re.compile(r"\b(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|ATTACH|PRAGMA)\b", re.IGNORECASE)
 
 
+def _extract_intent(raw: str) -> dict:
+    """Try several strategies to get a JSON intent dict from a Gemini response."""
+    cleaned = _FENCE_RE.sub("", raw).strip()
+
+    # Direct parse
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        pass
+
+    # Gemini may have wrapped JSON in prose — find the first {...} blob
+    m = _JSON_OBJ_RE.search(cleaned)
+    if m:
+        try:
+            return json.loads(m.group())
+        except json.JSONDecodeError:
+            pass
+
+    # Fallback: treat the whole response as a plain text answer
+    return {"intent": "text", "response": cleaned or raw}
+
+
+def _gemini_api_keys() -> list[str]:
+    return [k for k in [
+        os.getenv("GEMINI_API_KEY", ""),
+        os.getenv("GEMINI_API_KEY_BACKUP", ""),
+    ] if k]
+
+
 def _call_gemini(system: str, user: str, history: list | None = None) -> str:
-    api_key = os.getenv("GEMINI_API_KEY", "")
-    client = genai.Client(api_key=api_key)
-    config = types.GenerateContentConfig(
-        system_instruction=system,
-        temperature=0.1,
-    )
-    if history:
-        contents: list = []
-        for turn in history:
-            role = "user" if turn.get("role") == "user" else "model"
-            contents.append(
-                types.Content(role=role, parts=[types.Part(text=turn.get("content", ""))])
-            )
-        contents.append(types.Content(role="user", parts=[types.Part(text=user)]))
-        response = client.models.generate_content(
-            model="gemini-2.0-flash", contents=contents, config=config
-        )
-    else:
-        response = client.models.generate_content(
-            model="gemini-2.0-flash", contents=user, config=config
-        )
-    return response.text.strip()
+    keys = _gemini_api_keys()
+    if not keys:
+        raise RuntimeError("No GEMINI_API_KEY configured")
+
+    config = types.GenerateContentConfig(system_instruction=system, temperature=0.1)
+
+    last_exc: Exception | None = None
+    for idx, api_key in enumerate(keys):
+        try:
+            client = genai.Client(api_key=api_key)
+            if history:
+                contents: list = []
+                for turn in history:
+                    role = "user" if turn.get("role") == "user" else "model"
+                    contents.append(
+                        types.Content(role=role, parts=[types.Part(text=turn.get("content", ""))])
+                    )
+                contents.append(types.Content(role="user", parts=[types.Part(text=user)]))
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash", contents=contents, config=config
+                )
+            else:
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash", contents=user, config=config
+                )
+            if idx > 0:
+                logger.info("Gemini backup key (#%d) used for chat", idx + 1)
+            return response.text.strip()
+
+        except Exception as exc:
+            err_str = str(exc)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str.upper():
+                if idx + 1 < len(keys):
+                    logger.warning("Gemini key #%d quota hit — trying backup...", idx + 1)
+                    last_exc = exc
+                    continue
+            raise  # non-quota error or last key failed — bubble up
+
+    raise last_exc or RuntimeError("All Gemini keys exhausted")
 
 
 def _run_sql(db: Session, sql: str) -> list[dict]:
@@ -839,11 +944,10 @@ def chat(req: ChatRequest, db: Session = Depends(get_db)):
 
     try:
         raw = _call_gemini(_CHAT_SYSTEM, req.message, req.history)
-        raw = _FENCE_RE.sub("", raw).strip()
-        intent_data: dict = json.loads(raw)
-    except (json.JSONDecodeError, Exception) as exc:
-        logger.error("Chat intent parse error: %s", exc)
-        return {"type": "response", "message": "Sorry, I could not understand that. Please rephrase."}
+        intent_data: dict = _extract_intent(raw)
+    except Exception as exc:
+        logger.error("Chat Gemini call failed: %s", exc)
+        return {"type": "response", "message": "Gemini is unavailable right now. Please try again."}
 
     intent = intent_data.get("intent", "text")
 
@@ -1108,6 +1212,28 @@ def classifier_status(db: Session = Depends(get_db)):
         "classified_today":           classified_today,
         "estimated_minutes_to_clear": int(unclassified_count * 4 / 60),
     }
+
+
+# ---------------------------------------------------------------------------
+# GET /classifier/prompt  |  PUT /classifier/prompt
+# ---------------------------------------------------------------------------
+
+class PromptUpdateRequest(BaseModel):
+    prompt: str
+
+
+@app.get("/classifier/prompt")
+def get_classifier_prompt():
+    return {"prompt": classifier_module._SYSTEM_PROMPT}
+
+
+@app.put("/classifier/prompt")
+def update_classifier_prompt(body: PromptUpdateRequest):
+    text = body.prompt.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Prompt cannot be empty")
+    classifier_module.set_system_prompt(text)
+    return {"status": "updated", "length": len(text)}
 
 
 # ---------------------------------------------------------------------------

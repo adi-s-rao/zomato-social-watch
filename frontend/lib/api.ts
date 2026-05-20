@@ -239,4 +239,27 @@ export const api = {
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
   },
+
+  escalatePost: async (postId: string): Promise<{ status: string; classified_post_id: string; actions_fired: string[] }> => {
+    const res = await fetch(`${API_BASE}/posts/raw/${postId}/escalate`, { method: "POST" })
+    if (res.status === 409) throw new Error("Post is already classified")
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json()
+  },
+
+  getPrompt: async (): Promise<{ prompt: string }> => {
+    const res = await fetch(`${API_BASE}/classifier/prompt`)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json()
+  },
+
+  updatePrompt: async (prompt: string): Promise<{ status: string; length: number }> => {
+    const res = await fetch(`${API_BASE}/classifier/prompt`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt }),
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json()
+  },
 }

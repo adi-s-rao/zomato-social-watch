@@ -135,3 +135,30 @@ export function useResumeScheduler() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["scheduler", "status"] }),
   })
 }
+
+export function useEscalatePost() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.escalatePost,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["posts", "raw"] })
+      qc.invalidateQueries({ queryKey: ["posts", "classified"] })
+      qc.invalidateQueries({ queryKey: ["stats"] })
+    },
+  })
+}
+
+export function usePrompt() {
+  return useQuery({
+    queryKey: ["classifier", "prompt"],
+    queryFn: api.getPrompt,
+  })
+}
+
+export function useUpdatePrompt() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: api.updatePrompt,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["classifier", "prompt"] }),
+  })
+}

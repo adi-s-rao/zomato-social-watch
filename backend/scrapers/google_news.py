@@ -1,9 +1,12 @@
+import re
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 
 import feedparser
 import httpx
+
+_TAG_RE = re.compile(r"<[^>]+>")
 
 _FEEDS = [
     "https://news.google.com/rss/search?q=zomato&hl=en-IN&gl=IN&ceid=IN:en",
@@ -50,13 +53,14 @@ def scrape_google_news() -> list[dict]:
                         if src and hasattr(src, "title"):
                             publication = src.title
 
+                        title   = getattr(entry, "title",   "") or ""
+                        summary = getattr(entry, "summary", "") or ""
+                        clean   = _TAG_RE.sub("", f"{title} {summary}").strip()
+
                         seen[source_id] = {
                             "source": "google_news",
                             "source_id": source_id,
-                            "content": (
-                                f"{getattr(entry, 'title', '')} "
-                                f"{getattr(entry, 'summary', '')}".strip()
-                            ),
+                            "content": clean,
                             "author": None,
                             "url": entry.get("link", ""),
                             "engagement_count": 0,

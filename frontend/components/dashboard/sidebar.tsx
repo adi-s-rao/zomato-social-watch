@@ -106,7 +106,7 @@ export function Sidebar({
         {/* Footer */}
         <div className="p-4 text-xs text-[#9C9C9C]">
           <p>v1.0.0</p>
-          <p className="mt-1">Made with Gemini 2.0 Flash</p>
+          <p className="mt-1">Made with Gemini 2.5 Flash</p>
         </div>
       </aside>
 

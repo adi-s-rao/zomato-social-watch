@@ -163,15 +163,22 @@ export function PostCard({
 
       {/* Actions */}
       <div className="px-4 py-3 border-t border-[#F4F4F4] flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={onViewPost}
-          className="text-xs text-[#9C9C9C] hover:text-[#1C1C1C] rounded-lg"
-        >
-          <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
-          View Post
-        </Button>
+        {post.url ? (
+          <a
+            href={post.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#9C9C9C] hover:text-[#1C1C1C] rounded-lg hover:bg-accent transition-colors"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            View Post
+          </a>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#CFCFCF] rounded-lg cursor-not-allowed">
+            <ExternalLink className="h-3.5 w-3.5" />
+            No link
+          </span>
+        )}
         <Button
           variant="ghost"
           size="sm"
